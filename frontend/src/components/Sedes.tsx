@@ -295,6 +295,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                 onVolver={() => irPaso('membresia')}
                 onAutenticado={(nuevaSesion) => { onSesion(nuevaSesion); irPaso('confirmacion'); }}
               /> : pasoActual === 'confirmacion' && sesion && membresiaElegida ? <ConfirmacionInscripcion
+                token={sesion.token}
                 usuario={sesion.usuario}
                 sede={sedeSeleccionada}
                 plan={membresiaElegida}

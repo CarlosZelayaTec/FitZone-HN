@@ -2,9 +2,10 @@ const express = require("express");
 const cors = require("cors");
 const authRoutes = require("./routes/auth.routes");
 const userRoutes = require("./routes/users.routes");
-
+const inscripcionesRoutes = require("./routes/inscripciones.routes");
 const app = express();
-
+app.use("/api/inscripciones", inscripcionesRoutes);
+app.use("/api/users", userRoutes);
 app.use(cors());
 app.use(express.json());
 

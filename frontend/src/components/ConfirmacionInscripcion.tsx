@@ -1,9 +1,43 @@
+import { useState } from 'react';
 import type { Usuario } from '../services/api';
 import { membresias, sedes } from './sedesData';
 
-type Props = { usuario: Usuario; sede: (typeof sedes)[number]; plan: (typeof membresias)[number]; onCambiarPlan: () => void; onCambiarCuenta: () => void };
+type Props = { token: string; usuario: Usuario; sede: (typeof sedes)[number]; plan: (typeof membresias)[number]; onCambiarPlan: () => void; onCambiarCuenta: () => void };
 
-export default function ConfirmacionInscripcion({ usuario, sede, plan, onCambiarPlan, onCambiarCuenta }: Props) {
+export default function ConfirmacionInscripcion({ token, usuario, sede, plan, onCambiarPlan, onCambiarCuenta }: Props) {
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState('');
+  const [confirmada, setConfirmada] = useState(false);
+
+  async function confirmar() {
+    if (enviando || confirmada) return;
+    setEnviando(true);
+    setResultado('');
+    try {
+      const respuesta = await fetch('/api/inscripciones', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ sedeId: sede.id, planId: plan.id }),
+      });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) {
+        throw new Error(datos.message || 'No se pudo registrar la solicitud');
+      }
+      if (!datos.inscripcion?.id) {
+        throw new Error('El servidor no confirmó el registro');
+      }
+      setConfirmada(true);
+      setResultado(`Solicitud #${datos.inscripcion.id} registrada correctamente. Estado: pendiente.`);
+    } catch (error) {
+      setResultado(error instanceof Error ? error.message : 'Error de conexión');
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   return <div className="grid gap-6 md:grid-cols-[0.8fr_1.2fr]">
     <div><img src={sede.imagen} srcSet={sede.imagenSrcSet} sizes="(min-width: 1280px) 560px, (min-width: 768px) 50vw, 100vw" alt={sede.alt} width="1536" height="1024" className="h-auto w-full rounded-2xl border border-yellow-400/20 object-contain" /><p className="mt-3 text-sm leading-6 text-gray-400">Horarios, instalaciones y servicios propuestos para el proyecto universitario. {sede.direccion}.</p></div>
     <div className="rounded-2xl border border-yellow-400/25 bg-zinc-950 p-5 sm:p-6">
@@ -19,8 +53,22 @@ export default function ConfirmacionInscripcion({ usuario, sede, plan, onCambiar
       <ul className="mt-3 space-y-2 text-sm leading-6 text-gray-300">{plan.beneficios.map((beneficio) => <li key={beneficio}><span aria-hidden="true" className="mr-2 text-yellow-400">✓</span>{beneficio}</li>)}</ul>
       <p className="mt-4 rounded-xl border border-yellow-400/20 p-3 text-sm leading-6 text-yellow-100"><strong>Alcance del acceso:</strong> {plan.alcance}{plan.id === 'fit' ? `: ${sede.nombre}.` : `. Tu sede principal es ${sede.nombre}.`} Regla comercial propuesta; su aplicación depende de la integración con el backend.</p>
       <div className="mt-5 flex flex-wrap gap-3"><button type="button" onClick={onCambiarPlan} className="min-h-11 rounded-xl border border-zinc-600 px-3 text-sm font-bold text-gray-200 hover:border-yellow-400 focus-visible:outline-2 focus-visible:outline-yellow-300">CAMBIAR PLAN</button><button type="button" onClick={onCambiarCuenta} className="min-h-11 rounded-xl border border-zinc-600 px-3 text-sm font-bold text-gray-200 hover:border-yellow-400 focus-visible:outline-2 focus-visible:outline-yellow-300">CAMBIAR CUENTA</button></div>
-      <p id="confirmacion-pendiente" className="mt-5 rounded-xl border border-yellow-400/25 bg-yellow-400/5 p-4 text-sm leading-6 text-yellow-100">La confirmación estará disponible cuando se conecte el servicio de inscripciones. Tu sesión fue verificada, pero todavía no se ha enviado ni registrado una solicitud.</p>
-      <button type="button" disabled aria-describedby="confirmacion-pendiente" className="mt-4 min-h-12 w-full cursor-not-allowed rounded-xl bg-zinc-800 px-4 py-3 text-sm font-black text-zinc-400">CONFIRMAR SOLICITUD · PRÓXIMAMENTE</button>
+      {resultado && (
+        <p role="status" aria-live="polite"
+           className="mt-5 rounded-xl border border-yellow-400/30 p-4 text-yellow-100">
+          {resultado}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={confirmar}
+        disabled={enviando || confirmada}
+        className="mt-4 min-h-12 w-full rounded-xl bg-yellow-400 px-4 py-3 font-black text-black disabled:opacity-50"
+      >
+        {confirmada ? 'SOLICITUD REGISTRADA' :
+         enviando ? 'GUARDANDO SOLICITUD...' :
+         'CONFIRMAR SOLICITUD'}
+      </button>
       <p className="mt-3 text-sm leading-6 text-gray-400">Precios y beneficios propuestos para el proyecto universitario, sujetos a confirmación. No se realiza ningún pago. Al recargar se conservan tu sede y tu plan, pero tendrás que iniciar sesión nuevamente.</p>
     </div>
   </div>;
