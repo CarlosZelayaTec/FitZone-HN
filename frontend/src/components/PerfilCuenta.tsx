@@ -1,0 +1,71 @@
+﻿import { useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import { cancelarInscripcion, listarInscripciones, listarRutinas, verificarPago } from '../services/api.ts';
+import type { Inscripcion, RutinaGuardada } from '../services/api.ts';
+
+export default function PerfilCuenta({ token }: { token: string }) {
+  const [inscripciones, setInscripciones] = useState<Inscripcion[]>([]);
+  const [rutinas, setRutinas] = useState<RutinaGuardada[]>([]);
+  const [error, setError] = useState('');
+  const [estado, setEstado] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [cargando, setCargando] = useState(true);
+
+  useEffect(() => {
+    let activo = true;
+    void Promise.allSettled([listarInscripciones(token), listarRutinas(token)]).then(([membresias, guardadas]) => {
+      if (!activo) return;
+      if (membresias.status === 'fulfilled') setInscripciones(membresias.value.inscripciones);
+      if (guardadas.status === 'fulfilled') setRutinas(guardadas.value.rutinas);
+      if (membresias.status === 'rejected' || guardadas.status === 'rejected') setError('No se pudo cargar todo el perfil.');
+      setCargando(false);
+    });
+    return () => { activo = false; };
+  }, [token]);
+
+  async function actualizar(inscripcion: Inscripcion, cancelar: boolean) {
+    if (ocupado || (cancelar && !window.confirm(`¿Cancelar tu suscripción a ${inscripcion.plan}?`))) return;
+    setOcupado(true);
+    setError('');
+    setEstado('');
+    try {
+      if (cancelar) {
+        await cancelarInscripcion(token, inscripcion.id);
+        setEstado('Suscripción cancelada.');
+      } else if (inscripcion.orden_pago) {
+        const pago = await verificarPago(token, inscripcion.orden_pago);
+        setEstado(pago.estado === 'aprobada' ? 'Pago verificado e inscripción aprobada.' : 'El pago sigue pendiente de confirmación.');
+      }
+      setInscripciones((await listarInscripciones(token)).inscripciones);
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo actualizar la inscripción.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return <div className="mt-6 space-y-6 text-sm">
+    {cargando && <p role="status">Cargando tu perfil…</p>}
+    {error && <p role="alert" className="text-red-300">{error}</p>}
+    {estado && <p role="status" className="text-yellow-200">{estado}</p>}
+    <section aria-labelledby="perfil-inscripciones">
+      <h3 id="perfil-inscripciones" className="mb-3 text-lg font-bold text-yellow-200">Mis inscripciones</h3>
+      {!cargando && !inscripciones.length && !error && <p>Aún no tienes inscripciones.</p>}
+      <ul className="space-y-3">{inscripciones.map(item => <li className="rounded-xl border border-white/15 p-3" key={item.id}>
+        <p className="font-semibold">{item.plan} · {item.sede}</p>
+        <p>L {item.precio_mensual} · {item.estado}</p>
+        {item.orden_pago && (item.estado === 'pendiente' || item.estado === 'aprobada') && <button type="button" disabled={ocupado} onClick={() => void actualizar(item, item.estado === 'aprobada')} className="mt-2 min-h-11 rounded-lg border border-yellow-400/40 px-3 font-bold text-yellow-200 disabled:opacity-50">
+          {item.estado === 'pendiente' ? 'Verificar pago' : 'Cancelar suscripción'}
+        </button>}
+      </li>)}</ul>
+    </section>
+    <section aria-labelledby="perfil-rutinas">
+      <h3 id="perfil-rutinas" className="mb-3 text-lg font-bold text-yellow-200">Mis rutinas</h3>
+      {!cargando && !rutinas.length && !error && <p>Aún no tienes rutinas guardadas.</p>}
+      {rutinas.map(item => <details className="mb-2 rounded-xl border border-white/15 p-3" key={item.id_rutina}>
+        <summary className="cursor-pointer break-words font-semibold text-yellow-100">{item.objetivo}</summary>
+        <div className="mt-2 space-y-2 break-words"><ReactMarkdown skipHtml components={{ img: () => null }}>{item.respuesta_ia}</ReactMarkdown></div>
+      </details>)}
+    </section>
+  </div>;
+}

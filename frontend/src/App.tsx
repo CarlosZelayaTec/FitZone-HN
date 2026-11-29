@@ -6,8 +6,9 @@ import type { SeleccionInscripcion } from './components/seleccionInscripcion';
 import Sedes from './components/Sedes';
 import HeroBackground from './components/HeroBackground';
 import ModalSesion from './components/ModalSesion';
-import { conservarToken } from './services/api';
-import type { Sesion } from './services/api';
+import FitZoneAI from './components/FitZoneAI';
+import { conservarToken } from './services/api.ts';
+import type { Sesion } from './services/api.ts';
 
 function App() {
   const [seleccion, setSeleccion] = useState(leerSeleccion);
@@ -15,7 +16,7 @@ function App() {
   const [inicioCuenta, setInicioCuenta] = useState(false);
   const [recorrido, setRecorrido] = useState(0);
   const [sesion, setSesion] = useState<Sesion | null>(null);
-  const [accesoAbierto, setAccesoAbierto] = useState(false);
+  const [accesoAbierto, setAccesoAbierto] = useState(() => new URLSearchParams(location.search).get("pago") === "retorno");
   const [menuAbierto, setMenuAbierto] = useState(false);
   const menuBotonRef = useRef<HTMLButtonElement>(null);
   function cerrarSesion() {
@@ -58,7 +59,7 @@ function App() {
           <a href="#contacto" className="hover:text-yellow-400">Contacto</a>
         </nav>
 
-        {sesion ? <div className="flex max-w-full flex-wrap items-center gap-3"><span className="break-words text-sm font-semibold text-yellow-200">Hola, {sesion.usuario.nombre}</span><button type="button" onClick={cerrarSesion} className="min-h-11 rounded-lg border border-yellow-400/40 px-4 py-2 text-sm font-bold text-yellow-200 hover:bg-yellow-400/10 focus-visible:outline-2 focus-visible:outline-yellow-300">CERRAR SESIÓN</button></div> : <button type="button" aria-haspopup="dialog" aria-controls="sesion-modal" onClick={() => { setMenuAbierto(false); setAccesoAbierto(true); }} className="rounded-lg bg-yellow-400 px-6 py-3 font-bold text-black hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-300">
+        {sesion ? <div className="flex max-w-full flex-wrap items-center gap-3"><span className="break-words text-sm font-semibold text-yellow-200">Hola, {sesion.usuario.nombre}</span><button type="button" aria-haspopup="dialog" onClick={() => { setMenuAbierto(false); setAccesoAbierto(true); }} className="min-h-11 rounded-lg bg-yellow-400 px-4 text-sm font-bold text-black">MI PERFIL</button><button type="button" onClick={cerrarSesion} className="min-h-11 rounded-lg border border-yellow-400/40 px-4 py-2 text-sm font-bold text-yellow-200 hover:bg-yellow-400/10 focus-visible:outline-2 focus-visible:outline-yellow-300">CERRAR SESIÓN</button></div> : <button type="button" aria-haspopup="dialog" aria-controls="sesion-modal" onClick={() => { setMenuAbierto(false); setAccesoAbierto(true); }} className="rounded-lg bg-yellow-400 px-6 py-3 font-bold text-black hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-300">
           INICIAR SESIÓN
         </button>}
         </div>
@@ -309,6 +310,7 @@ function App() {
           </nav>
         </div>
       </footer>
+      <FitZoneAI token={sesion?.token} />
     </div>
   );
 }
