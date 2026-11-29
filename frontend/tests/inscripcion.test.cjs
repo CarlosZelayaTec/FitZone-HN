@@ -16,7 +16,7 @@ function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, ho
     const codigo = ts.transpileModule(fs.readFileSync(absoluto, 'utf8').replaceAll('import.meta.env', '({DEV:true})'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
-    const contexto = { exports: {}, sessionStorage, fetch: fetchImpl, AbortController, DOMException, Error, setTimeout, clearTimeout,
+    const contexto = { exports: {}, sessionStorage, fetch: fetchImpl, AbortController, DOMException, Error, URLSearchParams, location: { search: '' }, setTimeout, clearTimeout,
       document: { getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
       window: { matchMedia: () => ({ matches: true }) },
       require: (nombre) => {
@@ -24,7 +24,9 @@ function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, ho
         if (nombre === 'react' && hooks) return hooks;
         if (!nombre.startsWith('.')) return require(nombre);
         const base = path.resolve(path.dirname(absoluto), nombre);
-        const destino = fs.existsSync(`${base}.ts`) ? `${base}.ts` : `${base}.tsx`;
+        const destino = ['.ts', '.tsx'].includes(path.extname(base))
+          ? base
+          : fs.existsSync(`${base}.ts`) ? `${base}.ts` : `${base}.tsx`;
         return cargar(path.relative(path.resolve(__dirname, '../src'), destino));
       } };
     vm.runInNewContext(codigo, contexto, { filename: absoluto });
@@ -94,6 +96,28 @@ test('cancelar una petición no devuelve usuario ni sesión', async () => {
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(cargar('services/api.ts').iniciarSesion('a@b.com', 'prueba', controller.signal), (error) => error.name === 'AbortError');
+});
+
+test('FitZone AI abre WhatsApp en nueva pestaña y conserva otros enlaces Markdown', () => {
+  const { cargar } = entorno();
+  const { obtenerAtributosEnlaceMarkdown } = cargar('components/enlacesMarkdown.ts');
+  const { defaultUrlTransform } = require('react-markdown');
+  const whatsapp = 'https://wa.me/50495653890';
+  const gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=czelayabaca@gmail.com';
+
+  const atributosWhatsApp = obtenerAtributosEnlaceMarkdown(whatsapp);
+  assert.equal(atributosWhatsApp.target, '_blank');
+  assert.equal(atributosWhatsApp.rel, 'noopener noreferrer');
+  const atributosGmail = obtenerAtributosEnlaceMarkdown(gmail);
+  assert.equal(atributosGmail.target, '_blank');
+  assert.equal(atributosGmail.rel, 'noopener noreferrer');
+  assert.equal(Object.keys(obtenerAtributosEnlaceMarkdown('#planes')).length, 0);
+  assert.equal(Object.keys(obtenerAtributosEnlaceMarkdown('mailto:czelayabaca@gmail.com')).length, 0);
+  assert.equal(defaultUrlTransform(whatsapp), whatsapp);
+  assert.equal(defaultUrlTransform(gmail), gmail);
+  assert.equal(defaultUrlTransform('#planes'), '#planes');
+  assert.equal(defaultUrlTransform('mailto:czelayabaca@gmail.com'), 'mailto:czelayabaca@gmail.com');
+  assert.equal(defaultUrlTransform('javascript:alert(1)'), '');
 });
 
 test('conserva selección y paso, ignora datos corruptos y no almacena contraseñas', () => {
@@ -167,7 +191,7 @@ test('A–F: ambos puntos de entrada, cambio de plan y sede y restauración de s
       formulario.props.onAutenticado({ token: 'token-prueba', usuario });
       const resumen = nodos(renderSedes()).find((nodo) => nodo.type?.name === 'ConfirmacionInscripcion');
       assert.equal(resumen.props.plan.id, planId);
-      assert.equal(resumen.props.usuario.nombre, usuario.nombre);
+      assert.equal(resumen.props.sesion.usuario.nombre, usuario.nombre);
       resumen.props.onCambiarPlan();
       const nuevoPlan = planId === 'fit' ? 'negro' : 'fit';
       nodos(renderSedes()).find((nodo) => nodo.type === 'input' && nodo.props.value === nuevoPlan).props.onChange();
@@ -270,19 +294,20 @@ test('formulario mantiene el paso 3 ante API caída o respuesta inválida', asyn
   }
 });
 
-test('resumen de cada sede y plan conserva la confirmación deshabilitada', () => {
+test('resumen de cada sede y plan conecta el checkout a la sesión autenticada', () => {
   const { cargar } = entorno();
   const data = cargar('components/sedesData.ts');
   const Confirmacion = cargar('components/ConfirmacionInscripcion.tsx').default;
   for (const sede of data.sedes) {
     for (const plan of data.membresias) {
-      const vista = Confirmacion({ usuario, sede, plan, onCambiarPlan() {}, onCambiarCuenta() {} });
+      const vista = Confirmacion({ sesion: { usuario, token: 'prueba' }, sede, plan, onCambiarPlan() {}, onCambiarCuenta() {} });
       for (const valor of [usuario.nombre, usuario.email, sede.nombre, plan.nombre, String(plan.precio)]) assert.ok(texto(vista).includes(valor));
       for (const beneficio of plan.beneficios) assert.ok(texto(vista).includes(beneficio));
       assert.ok(texto(vista).includes(plan.alcance));
-      const boton = nodos(vista).find((nodo) => nodo.type === 'button' && texto(nodo).includes('CONFIRMAR SOLICITUD'));
-      assert.equal(boton.props.disabled, true);
-      assert.equal(boton.props.onClick, undefined);
+      const pago = nodos(vista).find((nodo) => nodo.props?.token === 'prueba');
+      assert.equal(pago.props.sede, sede.id);
+      assert.equal(pago.props.plan, plan.id);
+      assert.equal(pago.props.precio, plan.precio);
     }
   }
 });

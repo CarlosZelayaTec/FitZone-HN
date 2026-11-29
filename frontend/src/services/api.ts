@@ -1,5 +1,7 @@
 export type Usuario = { id: string | number; nombre: string; email: string; rol: string };
 export type Sesion = { token: string; usuario: Usuario };
+export type MensajeEntrenador = { role: 'user' | 'model'; text: string };
+export type PerfilEntrenador = { goal?: string; weightKg?: number; availableDays?: number };
 
 // En desarrollo usa la API local; en un despliegue sin configuración, el mismo origen.
 const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '/api')).replace(/\/+$/, '');
@@ -9,15 +11,29 @@ try { sessionStorage.removeItem('fitzone-hn:token:v1'); } catch { /* Almacenamie
 
 export class ErrorApi extends Error {
   status: number;
-  constructor(message: string, status = 0) {
+  retryAfterMs: number;
+  constructor(message: string, status = 0, retryAfterMs = 0) {
     super(message);
     this.name = 'ErrorApi';
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
 function objeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null;
+}
+
+function leerTiempoDeReintento(respuesta: Response, datos: unknown): number {
+  if (objeto(datos) && typeof datos.retryAfterSeconds === 'number' && Number.isFinite(datos.retryAfterSeconds)) {
+    return Math.max(0, datos.retryAfterSeconds * 1000);
+  }
+  const cabecera = respuesta.headers.get('Retry-After');
+  if (!cabecera) return 0;
+  const segundos = Number(cabecera);
+  if (Number.isFinite(segundos)) return Math.max(0, segundos * 1000);
+  const fecha = Date.parse(cabecera);
+  return Number.isNaN(fecha) ? 0 : Math.max(0, fecha - Date.now());
 }
 
 function esUsuario(valor: unknown): valor is Usuario {
@@ -26,19 +42,34 @@ function esUsuario(valor: unknown): valor is Usuario {
     && typeof valor.email === 'string' && valor.email.includes('@') && typeof valor.rol === 'string';
 }
 
-async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSignal): Promise<unknown> {
+async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSignal, timeoutMs = 12000): Promise<unknown> {
   const controller = new AbortController();
   const cancelar = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener('abort', cancelar, { once: true });
-  const timeout = setTimeout(cancelar, 12000);
+  const timeout = setTimeout(cancelar, timeoutMs);
   try {
     const respuesta = await fetch(`${apiBase}${ruta}`, { ...opciones, signal: controller.signal, headers: { 'Content-Type': 'application/json', ...opciones.headers } });
     const datos: unknown = await respuesta.json().catch(() => null);
     if (!respuesta.ok) {
+      if ((ruta.startsWith('/inscripciones') || ruta === '/rutinas') && objeto(datos) && typeof datos.message === 'string') {
+        throw new ErrorApi(datos.message, respuesta.status);
+      }
+      if (ruta === '/entrenador') {
+        const mensaje = objeto(datos) && typeof datos.message === 'string' ? datos.message : '';
+        const alternativa = respuesta.status === 404 ? 'No puedo atender tu consulta en este momento. Vuelve a intentarlo más tarde o contáctanos al +504 9565-3890.'
+          : respuesta.status === 429 ? 'Hemos recibido muchas consultas en poco tiempo. Espera un momento y vuelve a intentarlo.'
+          : respuesta.status === 503 ? 'La atención por este canal no está disponible temporalmente. Vuelve a intentarlo más tarde o escríbenos a czelayabaca@gmail.com.'
+          : respuesta.status === 504 ? 'No pude preparar una respuesta a tiempo. Inténtalo de nuevo o contáctanos al +504 9565-3890.'
+          : 'No puedo responder en este momento. Inténtalo de nuevo más tarde o escríbenos a czelayabaca@gmail.com.';
+        const retryAfterMs = respuesta.status === 429 ? leerTiempoDeReintento(respuesta, datos) : 0;
+        throw new ErrorApi(mensaje || alternativa, respuesta.status, retryAfterMs);
+      }
+
       const mensaje = respuesta.status === 401 ? 'Correo o contraseña incorrectos, o sesión vencida. Inicia sesión nuevamente.'
         : respuesta.status === 409 ? 'Este correo ya está registrado. Inicia sesión con tu cuenta.'
         : respuesta.status === 429 ? 'Hay demasiados intentos. Espera un momento antes de reintentar.'
+        : respuesta.status === 503 ? 'FitZone AI no está configurado todavía. Añade GEMINI_API_KEY en el backend.'
         : respuesta.status >= 500 ? 'El servidor no pudo completar la operación. Inténtalo más tarde.'
         : respuesta.status === 404 ? 'El servicio solicitado no está disponible. Puedes volver atrás sin perder tu selección.'
         : 'No se pudo completar la solicitud. Revisa los datos e inténtalo nuevamente.';
@@ -81,6 +112,45 @@ export async function consultarPerfil(token: string, signal?: AbortSignal): Prom
   return respuesta.usuario;
 }
 
+export async function consultarEntrenador(
+  message: string,
+  history: MensajeEntrenador[],
+  profile: PerfilEntrenador,
+  signal?: AbortSignal,
+  token?: string,
+): Promise<{ reply: string; rutina?: RutinaFirmada }> {
+  const pageContext = ['inicio', 'beneficios', 'planes', 'sedes', 'contacto']
+    .map((id) => {
+      const seccion = document.getElementById(id);
+      const texto = Array.from(seccion?.children ?? [])
+        .filter((elemento): elemento is HTMLElement =>
+          elemento instanceof HTMLElement && !elemento.matches('dialog, [aria-hidden="true"]'))
+        .map((elemento) => elemento.innerText.trim())
+        .filter(Boolean)
+        .join('\n');
+      return texto ? `#${id}\n${texto}` : '';
+    })
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, 10000);
+  const respuesta = await solicitar(
+    '/entrenador',
+    { method: 'POST', body: JSON.stringify({ message, history, profile, pageContext }), ...(token && { headers: { Authorization: `Bearer ${token}` } }) },
+    signal,
+    35000,
+  );
+  if (!objeto(respuesta) || typeof respuesta.reply !== 'string' || !respuesta.reply.trim()) {
+    throw new ErrorApi('FitZone AI devolvió una respuesta inesperada.');
+  }
+  const rutina = respuesta.rutina;
+  return {
+    reply: respuesta.reply.trim(),
+    ...(objeto(rutina) && typeof rutina.objetivo === 'string' && typeof rutina.firma === 'string'
+      ? { rutina: { objetivo: rutina.objetivo, firma: rutina.firma } }
+      : {}),
+  };
+}
+
 export function leerToken(): string | null {
   return tokenEnMemoria;
 }
@@ -88,3 +158,23 @@ export function leerToken(): string | null {
 export function conservarToken(token: string | null) {
   tokenEnMemoria = token;
 }
+
+export type RutinaFirmada = { objetivo: string; firma: string };
+export type RutinaGuardada = { id_rutina: number; objetivo: string; respuesta_ia: string; fecha_generacion: string };
+export type Inscripcion = { id: string; estado: string; plan: string; sede: string; precio_mensual: string; orden_pago: string | null };
+
+async function solicitudCuenta<T>(token: string, ruta: string, datos?: object): Promise<T> {
+  const respuesta = await solicitar(ruta, {
+    method: datos ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+    ...(datos && { body: JSON.stringify(datos) }),
+  }, undefined, 30000);
+  return respuesta as T;
+}
+
+export const listarRutinas = (token: string) => solicitudCuenta<{ rutinas: RutinaGuardada[] }>(token, '/rutinas');
+export const guardarRutina = (token: string, rutina: RutinaFirmada, texto: string) => solicitudCuenta(token, '/rutinas', { ...rutina, texto });
+export const listarInscripciones = (token: string) => solicitudCuenta<{ inscripciones: Inscripcion[] }>(token, '/inscripciones');
+export const iniciarCheckout = (token: string, datos: object) => solicitudCuenta<{ url: string }>(token, '/inscripciones/checkout', datos);
+export const verificarPago = (token: string, orden: string) => solicitudCuenta<{ estado: string }>(token, '/inscripciones/verificar', { orden });
+export const cancelarInscripcion = (token: string, id: string) => solicitudCuenta(token, `/inscripciones/${encodeURIComponent(id)}/cancelar`, {});
