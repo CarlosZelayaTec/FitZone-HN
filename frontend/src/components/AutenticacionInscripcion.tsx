@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { consultarPerfil, conservarToken, ErrorApi, iniciarSesion, leerToken, registrarCuenta } from '../services/api';
-import type { Sesion } from '../services/api';
+import { consultarPerfil, conservarToken, ErrorApi, iniciarSesion, leerToken, registrarCuenta } from '../services/api.ts';
+import type { Sesion } from '../services/api.ts';
 
 type Props = { onAutenticado: (sesion: Sesion) => void; onVolver: () => void; resumen: string; tokenActual?: string; independiente?: boolean; onSesionInvalidada?: () => void };
 
