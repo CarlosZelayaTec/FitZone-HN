@@ -1,45 +1,85 @@
-﻿import { useState, type FormEvent } from 'react';
-import { iniciarCheckout } from '../services/api.ts';
-
-const campos = [
-  ['FirstName', 'Nombre', 'given-name'], ['LastName', 'Apellidos', 'family-name'],
-  ['Address', 'Dirección', 'street-address'], ['City', 'Ciudad', 'address-level2'],
-  ['State', 'Departamento (código ISO, ej. HN-FM)', 'address-level1'],
-  ['ZipPostCode', 'Código postal', 'postal-code'], ['Telephone', 'Teléfono', 'tel'],
-] as const;
+import { useState, type FormEvent } from 'react';
+import { procesarPago } from '../services/api.ts';
 
 export default function PagoInscripcion({ token, sede, plan, precio }: { token: string; sede: string; plan: string; precio: number }) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
+  const [exitoso, setExitoso] = useState(false);
+  const [referencia, setReferencia] = useState('');
+
   async function pagar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (enviando) return;
-    const facturacion = Object.fromEntries(new FormData(event.currentTarget));
+    if (enviando || exitoso) return;
+
     setEnviando(true);
     setError('');
+
     try {
-      const { url } = await iniciarCheckout(token, { sede, plan, precio, facturacion });
-      const destino = new URL(url);
-      if (destino.origin !== 'https://secure.tilopay.com') throw new Error('El enlace de pago no es válido.');
-      window.location.assign(destino.href);
+      const resultado = await procesarPago(token, { sede, plan, precio });
+
+      if (resultado.estado !== 'aprobada') {
+        throw new Error('No se pudo confirmar el pago.');
+      }
+
+      setReferencia(resultado.orden);
+      setExitoso(true);
     } catch (fallo) {
-      setError(fallo instanceof Error ? fallo.message : 'No se pudo abrir el checkout.');
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo completar el pago.');
+    } finally {
       setEnviando(false);
     }
   }
-  return <form onSubmit={pagar} className="mt-5 space-y-4 rounded-xl border border-yellow-400/25 p-4">
-    <h5 className="font-bold text-yellow-200">Pago de prueba</h5>
-    <p className="text-sm text-gray-300">Completa la facturación. Tilopay solicitará los datos de tarjeta en su formulario seguro. Usa una tarjeta de prueba. El pago es único.</p>
-    <div className="grid gap-3 sm:grid-cols-2">
-      {campos.map(([name, label, autoComplete]) => <label key={name} className="text-sm text-gray-200">
-        {label}
-        <input name={name} required maxLength={100} autoComplete={autoComplete} inputMode={name === 'Telephone' ? 'tel' : name === 'ZipPostCode' ? 'numeric' : undefined} className="sedes-input mt-1 w-full" />
-      </label>)}
-    </div>
-    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-    <button disabled={enviando} className="min-h-12 w-full rounded-xl bg-yellow-400 px-4 font-bold text-black disabled:opacity-50">
-      {enviando ? 'Abriendo Tilopay…' : `Ir al pago de prueba · L ${precio}`}
-    </button>
-    <p className="text-xs text-gray-400">Al regresar, inicia sesión con la misma cuenta y verifica el pago en Mi perfil.</p>
-  </form>;
+
+  if (exitoso) {
+    return (
+      <div className="mt-5 space-y-3 rounded-xl border border-green-500/40 bg-green-500/10 p-6 text-center">
+        <div className="text-5xl text-green-400">✓</div>
+        <h5 className="text-xl font-bold text-green-400">¡Pago exitoso!</h5>
+        <p className="text-white">Tu membresía ha sido activada.</p>
+        <p className="text-2xl font-bold text-yellow-400">L {precio.toFixed(2)}</p>
+        <p className="break-all text-xs text-gray-400">Referencia: {referencia}</p>
+        <p className="text-sm text-gray-300">Consulta tu membresía en Mi perfil.</p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={pagar} className="mt-5 space-y-4 rounded-xl border border-yellow-400/25 p-5">
+      <h5 className="text-xl font-bold text-yellow-400">Método de pago</h5>
+
+      <div className="space-y-5 rounded-2xl border border-yellow-400/40 bg-gradient-to-br from-zinc-800 to-black p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-yellow-400">FITZONE-HN</span>
+          <span className="text-xl font-bold italic text-white">VISA</span>
+        </div>
+
+        <div className="h-9 w-12 rounded-md bg-yellow-400/80" />
+
+        <p className="text-lg tracking-widest text-white">
+          4242 4242 4242 4242
+        </p>
+
+        <div className="flex justify-between text-sm text-gray-300">
+          <span>TARJETA DE PRUEBA</span>
+          <span>12/30</span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-xl bg-white/5 p-4">
+        <span className="text-gray-300">Total a pagar</span>
+        <span className="text-2xl font-bold text-yellow-400">
+          L {precio.toFixed(2)}
+        </span>
+      </div>
+
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+
+      <button
+        disabled={enviando}
+        className="min-h-12 w-full rounded-xl bg-yellow-400 px-4 font-bold text-black transition hover:bg-yellow-300 disabled:opacity-50"
+      >
+        {enviando ? 'Procesando pago…' : 'Confirmar pago'}
+      </button>
+    </form>
+  );
 }

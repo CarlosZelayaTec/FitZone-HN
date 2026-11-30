@@ -178,3 +178,8 @@ export const listarInscripciones = (token: string) => solicitudCuenta<{ inscripc
 export const iniciarCheckout = (token: string, datos: object) => solicitudCuenta<{ url: string }>(token, '/inscripciones/checkout', datos);
 export const verificarPago = (token: string, orden: string) => solicitudCuenta<{ estado: string }>(token, '/inscripciones/verificar', { orden });
 export const cancelarInscripcion = (token: string, id: string) => solicitudCuenta(token, `/inscripciones/${encodeURIComponent(id)}/cancelar`, {});
+
+export const procesarPago = (token: string, datos: { sede: string; plan: string; precio: number }) =>
+  solicitudCuenta<{ id: string; estado: string; orden: string }>(
+    token, '/inscripciones/pago-demo', datos
+  );

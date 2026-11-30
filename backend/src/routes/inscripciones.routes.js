@@ -127,4 +127,56 @@ router.post("/:id/cancelar", route(async (req, res) => {
   res.json(subscription);
 }));
 
+
+router.post("/pago-demo", route(async (req, res) => {
+  const { sede, plan, precio } = req.body ?? {};
+
+  if (typeof sede !== "string" || typeof plan !== "string" ||
+      !Number.isFinite(precio) || precio <= 0) {
+    fail(400, "Selecciona una membresía válida.");
+  }
+
+  const resultado = await transaction(async (db) => {
+    const { rows: [user] } = await db.query(
+      "SELECT id FROM usuarios WHERE id = $1 FOR UPDATE",
+      [req.user.id]);
+
+    if (!user) fail(401, "Inicia sesión nuevamente.");
+
+    const { rows: [selection] } = await db.query(
+      "SELECT s.id AS sede_id, p.id AS plan_id, p.nombre, p.precio FROM sedes s CROSS JOIN planes p WHERE s.codigo = $1 AND p.codigo = $2",
+      [sede, plan]);
+
+    if (!selection) fail(404, "Membresía no disponible.");
+    if (Number(selection.precio) !== precio)
+      fail(409, "El precio de la membresía cambió.");
+
+    const { rows: [active] } = await db.query(
+      "SELECT id, estado FROM inscripciones WHERE usuario_id = $1 AND sede_id = $2 AND plan_id = $3 AND estado IN ('aprobada','pendiente')",
+      [req.user.id, selection.sede_id, selection.plan_id]);
+
+    if (active) fail(409, "Ya tienes una membresía activa o pendiente.");
+
+    const orden = randomUUID();
+
+    const { rows: [inscripcion] } = await db.query(
+      `INSERT INTO inscripciones
+       (usuario_id, sede_id, plan_id, precio_mensual, estado, orden_pago)
+       VALUES ($1,$2,$3,$4,'aprobada',$5) RETURNING id`,
+      [req.user.id, selection.sede_id, selection.plan_id, selection.precio, orden]);
+
+    await db.query(
+      `INSERT INTO pagos
+       (id_usuario, plan, monto, franquicia, ultimos_digitos,
+        codigo_autorizacion, estado, inscripcion_id, transaccion_pasarela)
+       VALUES ($1,$2,$3,'VISA','4242',$4,'APROBADO',$5,$6)`,
+      [req.user.id, selection.nombre, selection.precio,
+       "DEMO-" + orden.slice(0,18), inscripcion.id, "DEMO-" + orden]);
+
+    return { id: inscripcion.id, estado: "aprobada", orden };
+  });
+
+  res.status(201).json(resultado);
+}));
+
 module.exports = router;
