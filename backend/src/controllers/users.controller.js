@@ -1,7 +1,13 @@
 const pool = require("../config/db");
+const { perfilAdmin } = require("../services/admin-auth.service");
 
 const getMyProfile = async (req, res) => {
   try {
+    if (req.user.id === "admin:env") {
+      const usuario = perfilAdmin();
+      if (!usuario || req.user.rol !== usuario.rol) return res.sendStatus(401);
+      return res.json({ usuario });
+    }
     const resultado = await pool.query(
       `SELECT id, nombre, email, rol, fecha_registro
        FROM usuarios

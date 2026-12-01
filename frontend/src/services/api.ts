@@ -5,9 +5,12 @@ export type PerfilEntrenador = { goal?: string; weightKg?: number; availableDays
 
 // En desarrollo usa la API local; en un despliegue sin configuración, el mismo origen.
 const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '/api')).replace(/\/+$/, '');
+const CLAVE_TOKEN = 'fitzone-hn:token:v1';
 let tokenEnMemoria: string | null = null;
-// Retira tokens persistidos por versiones anteriores. Al recargar se requiere iniciar sesión.
-try { sessionStorage.removeItem('fitzone-hn:token:v1'); } catch { /* Almacenamiento bloqueado. */ }
+
+try {
+  tokenEnMemoria = sessionStorage.getItem(CLAVE_TOKEN);
+} catch { /* Almacenamiento bloqueado. */ }
 
 export class ErrorApi extends Error {
   status: number;
@@ -39,7 +42,8 @@ function leerTiempoDeReintento(respuesta: Response, datos: unknown): number {
 function esUsuario(valor: unknown): valor is Usuario {
   return objeto(valor) && ((typeof valor.id === 'number' && Number.isFinite(valor.id)) || (typeof valor.id === 'string' && valor.id.length > 0))
     && typeof valor.nombre === 'string' && valor.nombre.trim().length > 0
-    && typeof valor.email === 'string' && valor.email.includes('@') && typeof valor.rol === 'string';
+    && typeof valor.rol === 'string' && typeof valor.email === 'string'
+    && (valor.email.includes('@') || (valor.rol === 'admin' && valor.email.trim().length > 0));
 }
 
 async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSignal, timeoutMs = 12000): Promise<unknown> {
@@ -52,7 +56,7 @@ async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSign
     const respuesta = await fetch(`${apiBase}${ruta}`, { ...opciones, signal: controller.signal, headers: { 'Content-Type': 'application/json', ...opciones.headers } });
     const datos: unknown = await respuesta.json().catch(() => null);
     if (!respuesta.ok) {
-      if ((ruta.startsWith('/inscripciones') || ruta === '/rutinas') && objeto(datos) && typeof datos.message === 'string') {
+      if ((ruta.startsWith('/inscripciones') || ruta.startsWith('/admin/') || ruta === '/rutinas') && objeto(datos) && typeof datos.message === 'string') {
         throw new ErrorApi(datos.message, respuesta.status);
       }
       if (ruta === '/entrenador') {
@@ -80,6 +84,9 @@ async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSign
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Solicitud cancelada', 'AbortError');
     if (error instanceof ErrorApi) throw error;
+    if (ruta.startsWith('/admin/')) {
+      throw new ErrorApi('No se pudo conectar con el servidor para cargar los datos del panel.');
+    }
     throw new ErrorApi(controller.signal.aborted
       ? 'El servidor tardó demasiado en responder. Puedes reintentar sin perder tu selección.'
       : 'No pudimos conectar con el servidor. Comprueba tu conexión o inténtalo más tarde. Tu selección se conserva.');
@@ -157,6 +164,13 @@ export function leerToken(): string | null {
 
 export function conservarToken(token: string | null) {
   tokenEnMemoria = token;
+  try {
+    if (token) {
+      sessionStorage.setItem(CLAVE_TOKEN, token);
+    } else {
+      sessionStorage.removeItem(CLAVE_TOKEN);
+    }
+  } catch { /* Almacenamiento bloqueado. */ }
 }
 
 export type RutinaFirmada = { objetivo: string; firma: string };
@@ -222,3 +236,30 @@ export const cambiarSede = (token: string, sede: string) =>
     precio_mensual: string;
     fecha_vencimiento: string | null;
   }>(token, '/inscripciones/cambiar-sede', { sede });
+export type ClienteAdmin = {
+  id: number | string;
+  nombre: string;
+  fecha_registro: string | null;
+  plan: string | null;
+  sede: string | null;
+  estado: string;
+};
+
+export type ResumenAdmin = {
+  clientes: ClienteAdmin[];
+  membresias: { id: number | string; nombre: string; precio: string }[];
+  sedes: { id: number | string; nombre: string; ubicacion: string }[];
+};
+
+export async function consultarResumenAdmin(token: string, signal: AbortSignal): Promise<ResumenAdmin> {
+  return await solicitar('/admin/resumen', {
+    headers: { Authorization: `Bearer ${token}` },
+  }, signal) as ResumenAdmin;
+}
+
+export async function cerrarSesionServidor(token: string): Promise<void> {
+  await solicitar('/auth/logout', {
+    method: 'POST',
+    headers: { Authorization: "Bearer " + token },
+  });
+}
