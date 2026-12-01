@@ -428,4 +428,3 @@ ALTER TABLE ONLY public.rutinas_ia
 --
 
 \unrestrict hjHe0fie1pg9DtJMxaSRwfeY2OGr7nfIAvX5wSHCKRrdROfCUrGUHwrkVhjaTcq
-

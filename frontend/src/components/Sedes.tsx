@@ -6,6 +6,7 @@ import type { SeleccionInscripcion } from './seleccionInscripcion';
 import type { PasoInscripcion } from './seleccionInscripcion';
 import AutenticacionInscripcion from './AutenticacionInscripcion';
 import ConfirmacionInscripcion from './ConfirmacionInscripcion';
+import { cambiarSede, listarInscripciones } from '../services/api';
 import type { Sesion } from '../services/api';
 
 const trazosInstalaciones: Record<string, string> = {
@@ -30,6 +31,8 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
   const [cerrando, setCerrando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [cambioSede, setCambioSede] = useState<{ sedeId: string | null } | null>(null);
+  const [guardandoSede, setGuardandoSede] = useState(false);
+  const [errorSede, setErrorSede] = useState('');
   const [paso, setPaso] = useState<PasoInscripcion>(inicioCuenta ? 'cuenta' : 'gimnasio');
   const [planElegido, setPlanElegido] = useState<string | null>(inicioCuenta ? seleccionGuardada?.planId ?? null : null);
   const tituloPasoRef = useRef<HTMLHeadingElement>(null);
@@ -122,9 +125,10 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
             <button ref={cambioBotonRef} type="button" aria-expanded={cambioSede !== null} aria-controls="cambiar-sede-opciones" onClick={() => setCambioSede({ sedeId: seleccionGuardada.sedeId })} className="min-h-11 rounded-xl border border-zinc-700 px-4 text-yellow-200 focus-visible:outline-2 focus-visible:outline-yellow-300">CAMBIAR SEDE</button>
             <button type="button" onClick={onNuevaInscripcion} className="min-h-11 rounded-xl border border-zinc-700 px-4 text-gray-200 focus-visible:outline-2 focus-visible:outline-yellow-300">NUEVA INSCRIPCIÓN</button>
           </div>
-          {seleccionGuardada.planId && <p className="w-full text-xs leading-6 text-gray-300">{membresias.find((plan) => plan.id === seleccionGuardada.planId)?.alcance}. Regla comercial propuesta, sujeta a confirmación.</p>}
+          {seleccionGuardada.planId && <p className="w-full text-xs leading-6 text-gray-300">{membresias.find((plan) => plan.id === seleccionGuardada.planId)?.alcance}.</p>}
           {cambioSede && <div id="cambiar-sede-opciones" className="w-full border-t border-yellow-400/20 pt-5">
-            <fieldset>
+            <fieldset disabled={guardandoSede}>
+              {errorSede && <p role="alert" className="mb-3 text-red-400">{errorSede}</p>}
               <legend className="mb-3 font-bold text-yellow-200">Elige tu nueva sede principal</legend>
               <p className="mb-4 text-sm leading-6 text-gray-300">Conservaremos tu membresía. El cambio de sede solo se guardará cuando lo confirmes.</p>
               <div className="grid gap-3 md:grid-cols-3">{sedes.map((sede) => <label key={sede.id} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border p-3 focus-within:ring-2 focus-within:ring-yellow-300 ${cambioSede.sedeId === sede.id ? 'border-yellow-400 bg-yellow-400/10 text-yellow-100' : 'border-zinc-700 bg-black text-gray-200 hover:border-yellow-400/60'}`}>
@@ -132,12 +136,26 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
               </label>)}</div>
             </fieldset>
             <div className="mt-4 flex flex-wrap gap-3">
-              <button type="button" disabled={!cambioSede.sedeId} onClick={() => {
-                if (!cambioSede.sedeId) return;
-                onSeleccion({ ...seleccionGuardada, sedeId: cambioSede.sedeId, paso: seleccionGuardada.paso === 'confirmacion' ? 'cuenta' : seleccionGuardada.paso });
-                setCambioSede(null);
-                cambioBotonRef.current?.focus();
-              }} className="min-h-11 rounded-xl bg-yellow-400 px-4 py-3 font-black text-black hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-yellow-300 disabled:bg-zinc-800 disabled:text-zinc-500">CONFIRMAR CAMBIO DE SEDE</button>
+              <button type="button" disabled={!cambioSede.sedeId || guardandoSede} onClick={async () => {
+                if (!cambioSede.sedeId || guardandoSede) return;
+                setGuardandoSede(true);
+                setErrorSede('');
+                try {
+                  if (sesion) {
+                    const { inscripciones } = await listarInscripciones(sesion.token);
+                    if (inscripciones.some(i => i.estado === 'aprobada')) {
+                      await cambiarSede(sesion.token, cambioSede.sedeId);
+                    }
+                  }
+                  onSeleccion({ ...seleccionGuardada, sedeId: cambioSede.sedeId, paso: seleccionGuardada.paso === 'confirmacion' ? 'cuenta' : seleccionGuardada.paso });
+                  setCambioSede(null);
+                  cambioBotonRef.current?.focus();
+                } catch (error) {
+                  setErrorSede(error instanceof Error ? error.message : 'No se pudo cambiar la sede.');
+                } finally {
+                  setGuardandoSede(false);
+                }
+              }} className="min-h-11 rounded-xl bg-yellow-400 px-4 py-3 font-black text-black hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-yellow-300 disabled:bg-zinc-800 disabled:text-zinc-500">{guardandoSede ? 'GUARDANDO...' : 'CONFIRMAR CAMBIO DE SEDE'}</button>
               <button type="button" onClick={() => { setCambioSede(null); cambioBotonRef.current?.focus(); }} className="min-h-11 rounded-xl border border-zinc-700 px-4 text-gray-200 hover:border-yellow-400 focus-visible:outline-2 focus-visible:outline-yellow-300">CANCELAR</button>
             </div>
           </div>}
@@ -177,7 +195,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                     <div>
                       <dt className="mb-1 flex items-center gap-2 font-semibold text-yellow-200">
                         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
-                        Horario propuesto
+                        Horario de atención
                       </dt>
                       <dd className="min-h-12 leading-6 text-gray-300">Lun–vie: {sede.horarios[0][1]}</dd>
                     </div>
@@ -190,7 +208,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                     ))}
                   </ul>
 
-                  <p className="mb-3 text-xs leading-5 text-gray-400">Asesoramiento de entrenamiento y rutinas de ejercicio. {servicios.length} servicios en la propuesta.</p>
+                  <p className="mb-3 text-xs leading-5 text-gray-400">Asesoramiento de entrenamiento y rutinas de ejercicio. </p>
                   <div className="mb-5 flex flex-wrap gap-2" aria-label="Membresías disponibles">
                     {membresias.map((plan) => <span key={plan.id} className="rounded-lg border border-yellow-400/20 bg-yellow-400/5 px-2.5 py-2 text-xs text-yellow-100">{plan.nombre} · <strong>L {plan.precio}/mes</strong></span>)}
                   </div>
@@ -207,7 +225,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
         {resultados.length === 0 && <div className="rounded-3xl border border-dashed border-yellow-400/30 bg-black/50 px-5 py-12 text-center"><h3 className="text-xl font-bold text-white">Tu próxima meta aún tiene un lugar</h3><p className="mt-3 text-sm leading-6 text-gray-400">No encontramos sedes con esa búsqueda. Prueba con Choluteca, Tegucigalpa o San Pedro Sula.</p><button type="button" onClick={() => { setBusqueda(''); document.getElementById('buscar-sede')?.focus(); }} className="mt-5 min-h-11 rounded-xl bg-yellow-400 px-5 py-3 text-sm font-bold text-black hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-300">VER TODAS LAS SEDES</button></div>}
 
       </div>
-      <p className="mx-auto mt-7 max-w-3xl text-center text-xs leading-6 text-gray-400">Horarios, instalaciones y servicios propuestos para el proyecto universitario FITZONE-HN; no corresponden a información verificada de establecimientos existentes.</p>
+      <p className="mx-auto mt-7 max-w-3xl text-center text-xs leading-6 text-gray-400">Consulta la disponibilidad de horarios e instalaciones antes de tu visita.</p>
       <dialog
         id="sede-modal"
         ref={modalRef}
@@ -254,7 +272,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                 <img src={sedeSeleccionada.imagen} srcSet={sedeSeleccionada.imagenSrcSet} sizes="(min-width: 768px) 50vw, 100vw" alt={sedeSeleccionada.alt} width="1536" height="1024" className="block h-auto max-h-[32dvh] w-full rounded-2xl border border-white/10 bg-zinc-950 object-contain" />
                 <h4 className="mt-5 mb-3 flex items-center gap-2 text-sm font-bold text-yellow-200">
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>
-                  Horarios propuestos
+                  Horarios de atención
                 </h4>
                 <dl className="divide-y divide-white/5 rounded-xl border border-white/10 bg-zinc-950 px-3 text-xs sm:text-sm">
                   {sedeSeleccionada.horarios.map(([dia, horario]) => (
@@ -275,7 +293,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                     </li>
                   ))}
                 </ul>
-                <h4 className="mt-5 mb-3 text-sm font-bold text-yellow-200">Servicios · propuesta comercial</h4>
+                <h4 className="mt-5 mb-3 text-sm font-bold text-yellow-200">Nuestros servicios</h4>
                 <ul className="space-y-2">
                   {servicios.map((servicio) => (
                     <li key={servicio} className="flex items-start gap-2 text-sm leading-5 text-gray-300"><span aria-hidden="true" className="text-yellow-400">✓</span>{servicio}</li>
@@ -286,7 +304,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                 <button type="button" onClick={() => irPaso(planElegido ? 'cuenta' : 'membresia')} className="mt-4 min-h-12 w-full rounded-xl bg-yellow-400 px-4 py-3 text-sm font-black text-black transition hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-300">COMENZAR INSCRIPCIÓN</button>
               </div>
             </div> : <div className="p-5 sm:p-6">
-              <ol aria-label="Pasos de inscripción" className="mb-5 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">{['Gimnasio', 'Membresía', 'Registro o sesión', 'Pago de prueba'].map((nombre, indice) => <li key={nombre} aria-current={(pasoActual === 'membresia' ? 1 : pasoActual === 'cuenta' ? 2 : 3) === indice ? 'step' : undefined} className={`rounded-xl border px-3 py-2 ${indice === (pasoActual === 'membresia' ? 1 : pasoActual === 'cuenta' ? 2 : 3) ? 'border-yellow-400 bg-yellow-400/10 shadow-[0_0_20px_#facc1515] text-yellow-200' : 'border-zinc-800 text-gray-400'}`}><span className="mr-2 font-black">{indice + 1}.</span>{nombre}</li>)}</ol>
+              <ol aria-label="Pasos de inscripción" className="mb-5 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">{['Gimnasio', 'Membresía', 'Registro o sesión', 'Pago'].map((nombre, indice) => <li key={nombre} aria-current={(pasoActual === 'membresia' ? 1 : pasoActual === 'cuenta' ? 2 : 3) === indice ? 'step' : undefined} className={`rounded-xl border px-3 py-2 ${indice === (pasoActual === 'membresia' ? 1 : pasoActual === 'cuenta' ? 2 : 3) ? 'border-yellow-400 bg-yellow-400/10 shadow-[0_0_20px_#facc1515] text-yellow-200' : 'border-zinc-800 text-gray-400'}`}><span className="mr-2 font-black">{indice + 1}.</span>{nombre}</li>)}</ol>
               {pasoActual === 'cuenta' && membresiaElegida ? <AutenticacionInscripcion
                 key={sedeSeleccionada.id}
                 resumen={`${sedeSeleccionada.nombre} · ${membresiaElegida.nombre} · L ${membresiaElegida.precio}/mes`}
@@ -306,7 +324,7 @@ export default function Sedes({ seleccionGuardada, onSeleccion, inicioCuenta = f
                 <div className="grid gap-4 sm:grid-cols-2">{membresias.map((plan) => <label key={plan.id} className={`flex cursor-pointer flex-col rounded-2xl border p-5 transition focus-within:ring-2 focus-within:ring-yellow-300 ${planElegido === plan.id ? 'border-yellow-400 bg-yellow-400/10 shadow-[0_0_20px_#facc1515]' : 'border-zinc-700 bg-zinc-950 hover:border-yellow-400/60'}`}><span className="flex items-center justify-between gap-3 text-base font-black text-yellow-300">{plan.nombre}<input type="radio" name="membresia-sede" value={plan.id} checked={planElegido === plan.id} onChange={() => elegirPlan(plan.id)} className="h-5 w-5 accent-yellow-400" /></span><span className="mt-4 text-4xl font-black text-white">L {plan.precio}<span className="text-sm font-normal text-gray-400"> / mes</span></span><span className="mt-3 text-sm leading-6 text-gray-300">{plan.descripcion}</span><span className="mt-3 text-sm leading-6 text-yellow-100">{plan.alcance}{plan.id === 'fit' ? `: ${sedeSeleccionada.nombre}` : `; sede principal: ${sedeSeleccionada.nombre}`}.</span><ul className="mt-3 space-y-2 text-sm text-gray-300">{plan.beneficios.map((beneficio) => <li key={beneficio}>✓ {beneficio}</li>)}</ul><span className="mt-4 text-sm font-bold text-yellow-200">{planElegido === plan.id ? '✓ PLAN SELECCIONADO' : 'Seleccionar este plan'}</span></label>)}</div>
               </fieldset>
               <div role="status" aria-live="polite" aria-atomic="true" className="mt-5 rounded-xl border border-yellow-400/20 bg-zinc-950 p-4 text-sm leading-6 text-gray-200">{membresiaElegida ? <>Tu selección: <strong className="text-yellow-200">{sedeSeleccionada.nombre} · {membresiaElegida.nombre} · L {membresiaElegida.precio}/mes</strong>.</> : 'Selecciona una membresía para ver el resumen de tu elección.'}</div>
-              <p className="mt-4 text-sm leading-6 text-gray-400">Guardaremos tu sede y tu plan al continuar. Cerrar o cancelar descarta los cambios pendientes y conserva tu selección confirmada. En el siguiente paso podrás registrarte o iniciar sesión. Al recargar tendrás que iniciar sesión nuevamente. Después de iniciar sesión podrás continuar al pago de prueba. Precios y beneficios ilustrativos del proyecto universitario, sujetos a confirmación.</p>
+              <p className="mt-4 text-sm leading-6 text-gray-400">Guardaremos tu sede y tu plan al continuar. Cerrar o cancelar descarta los cambios pendientes y conserva tu selección confirmada. En el siguiente paso podrás registrarte o iniciar sesión. Al recargar tendrás que iniciar sesión nuevamente. Después de iniciar sesión podrás continuar al pago.</p>
               <button type="button" disabled={!membresiaElegida} onClick={() => { if (membresiaElegida) irPaso('cuenta'); }} className="mt-5 min-h-12 w-full rounded-xl bg-yellow-400 px-5 py-3 text-sm font-black text-black transition hover:bg-yellow-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-300 disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500 sm:w-auto">CONTINUAR INSCRIPCIÓN</button>
               <button type="button" onClick={cerrarModal} className="mt-3 min-h-12 w-full rounded-xl border border-zinc-700 px-5 py-3 text-sm font-bold text-gray-200 hover:border-yellow-400 focus-visible:outline-2 focus-visible:outline-yellow-300 sm:ml-3 sm:w-auto">CANCELAR</button>
               </>}

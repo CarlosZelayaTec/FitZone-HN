@@ -69,7 +69,7 @@ async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSign
       const mensaje = respuesta.status === 401 ? 'Correo o contraseña incorrectos, o sesión vencida. Inicia sesión nuevamente.'
         : respuesta.status === 409 ? 'Este correo ya está registrado. Inicia sesión con tu cuenta.'
         : respuesta.status === 429 ? 'Hay demasiados intentos. Espera un momento antes de reintentar.'
-        : respuesta.status === 503 ? 'FitZone AI no está configurado todavía. Añade GEMINI_API_KEY en el backend.'
+        : respuesta.status === 503 ? 'FitZone AI no está disponible en este momento. Inténtalo más tarde.'
         : respuesta.status >= 500 ? 'El servidor no pudo completar la operación. Inténtalo más tarde.'
         : respuesta.status === 404 ? 'El servicio solicitado no está disponible. Puedes volver atrás sin perder tu selección.'
         : 'No se pudo completar la solicitud. Revisa los datos e inténtalo nuevamente.';
@@ -161,7 +161,11 @@ export function conservarToken(token: string | null) {
 
 export type RutinaFirmada = { objetivo: string; firma: string };
 export type RutinaGuardada = { id_rutina: number; objetivo: string; respuesta_ia: string; fecha_generacion: string };
-export type Inscripcion = { id: string; estado: string; plan: string; sede: string; precio_mensual: string; orden_pago: string | null };
+export type Inscripcion = { id: string; estado: string; plan: string; sede: string; precio_mensual: string; orden_pago: string | null;
+  fecha_vencimiento: string | null;
+  plan_codigo: string;
+  sede_codigo: string;
+};
 
 async function solicitudCuenta<T>(token: string, ruta: string, datos?: object): Promise<T> {
   const respuesta = await solicitar(ruta, {
@@ -178,3 +182,43 @@ export const listarInscripciones = (token: string) => solicitudCuenta<{ inscripc
 export const iniciarCheckout = (token: string, datos: object) => solicitudCuenta<{ url: string }>(token, '/inscripciones/checkout', datos);
 export const verificarPago = (token: string, orden: string) => solicitudCuenta<{ estado: string }>(token, '/inscripciones/verificar', { orden });
 export const cancelarInscripcion = (token: string, id: string) => solicitudCuenta(token, `/inscripciones/${encodeURIComponent(id)}/cancelar`, {});
+
+export const procesarPago = (token: string, datos: {
+  sede: string;
+  plan: string;
+  precio: number;
+  ultimos_digitos: string;
+}) =>
+  solicitudCuenta<{
+  id: string;
+  estado: string;
+  orden: string;
+  renovada: boolean;
+  fecha_vencimiento: string;
+}>(
+    token, '/inscripciones/pago-demo', datos
+  );
+
+
+export type PagoHistorial = {
+  id_pago: number;
+  plan: string;
+  monto: string;
+  franquicia: string;
+  ultimos_digitos: string;
+  estado: string;
+  fecha_pago: string;
+};
+
+export const listarPagos = (token: string) =>
+  solicitudCuenta<{ pagos: PagoHistorial[] }>(
+    token, '/inscripciones/historial-pagos'
+  );
+
+export const cambiarSede = (token: string, sede: string) =>
+  solicitudCuenta<{
+    id: string;
+    sede: string;
+    precio_mensual: string;
+    fecha_vencimiento: string | null;
+  }>(token, '/inscripciones/cambiar-sede', { sede });

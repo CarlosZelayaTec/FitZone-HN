@@ -237,7 +237,7 @@ function App() {
             </article>
           ))}
         </div>
-        <p className="mt-5 text-xs leading-relaxed text-gray-400">Precios y beneficios ilustrativos del proyecto universitario, sujetos a confirmación.</p>
+        <p className="mt-5 text-xs leading-relaxed text-gray-400">Elige la membresía que mejor se adapte a tus objetivos.</p>
       </section>
       {/* SEDES */}
       <Sedes key={recorrido} sesion={sesion} onSesion={setSesion} onCerrarSesion={cerrarSesion} inicioCuenta={inicioCuenta} seleccionGuardada={seleccion} onSeleccion={actualizarSeleccion} onNuevaInscripcion={nuevaInscripcion} />

@@ -37,12 +37,12 @@ export const sedes = [
 ].map((sede) => ({
   ...sede,
   imagenSrcSet: [480, 960, 1536].map((ancho) => `/images/${sede.id}-${ancho}.webp ${ancho}w`).join(', '),
-  direccion: 'Dirección pendiente de definir',
+  direccion: 'Consulta la ubicación con nuestro equipo',
 }));
 
 export const membresias = [
   { id: 'fit', popular: false, lema: 'TU PRIMER PASO', nombre: 'PLAN FIT', precio: 599, descripcion: 'Ideal para comenzar tu transformación.', alcance: 'Acceso únicamente a la sede seleccionada', beneficios: ['Acceso únicamente a la sede seleccionada', 'Equipos de entrenamiento', 'Área de cardio y pesas', 'Ambiente cómodo y seguro'] },
-  { id: 'negro', popular: true, lema: 'ENTRENA SIN LÍMITES', nombre: 'PLAN NEGRO', precio: 799, descripcion: 'Entrena sin límites y disfruta más beneficios.', alcance: 'Acceso a todas las sedes', beneficios: ['Acceso a todas las sedes', 'Equipos de entrenamiento', 'Área de cardio y pesas', 'Beneficio propuesto de invitar a un amigo'] },
+  { id: 'negro', popular: true, lema: 'ENTRENA SIN LÍMITES', nombre: 'PLAN NEGRO', precio: 799, descripcion: 'Entrena sin límites y disfruta más beneficios.', alcance: 'Acceso a todas las sedes', beneficios: ['Acceso a todas las sedes', 'Equipos de entrenamiento', 'Área de cardio y pesas', 'Invita a un amigo'] },
 ] as const;
 
 export function normalizarBusqueda(valor: string) {
