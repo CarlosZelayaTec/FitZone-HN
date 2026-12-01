@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import PanelAdmin from './components/PanelAdmin';
 import ModalMembresia from './components/ModalMembresia';
 import { membresias } from './components/sedesData';
 import { guardarSeleccion, leerSeleccion, limpiarSeleccion } from './components/seleccionInscripcion';
@@ -16,13 +17,45 @@ function App() {
   const [inicioCuenta, setInicioCuenta] = useState(false);
   const [recorrido, setRecorrido] = useState(0);
   const [sesion, setSesion] = useState<Sesion | null>(null);
+  const [rutaAdmin, setRutaAdmin] = useState(() => /^\/admin\/?$/.test(location.pathname));
   const [accesoAbierto, setAccesoAbierto] = useState(() => new URLSearchParams(location.search).get("pago") === "retorno");
   const [menuAbierto, setMenuAbierto] = useState(false);
   const menuBotonRef = useRef<HTMLButtonElement>(null);
-  function cerrarSesion() {
+  useEffect(() => {
+    function actualizarRuta() {
+      const esAdmin = /^\/admin\/?$/.test(location.pathname);
+      setRutaAdmin(esAdmin);
+      if (!esAdmin && sesion?.usuario.rol === 'admin') {
+        conservarToken(null);
+        setSesion(null);
+      }
+    }
+    window.addEventListener('popstate', actualizarRuta);
+    return () => window.removeEventListener('popstate', actualizarRuta);
+  }, [sesion]);
+
+  function autenticar(nuevaSesion: Sesion) {
+    setSesion(nuevaSesion);
+    if (nuevaSesion.usuario.rol === 'admin') {
+      history.replaceState(null, '', '/admin');
+      setRutaAdmin(true);
+      setAccesoAbierto(false);
+      window.scrollTo(0, 0);
+    } else if (rutaAdmin) {
+      history.replaceState(null, '', '/');
+      setRutaAdmin(false);
+    }
+  }
+
+  const cerrarSesion = useCallback(() => {
     conservarToken(null);
     setSesion(null);
-  }
+    if (rutaAdmin) {
+      history.replaceState(null, '', '/');
+      setRutaAdmin(false);
+      setAccesoAbierto(false);
+    }
+  }, [rutaAdmin]);
   function actualizarSeleccion(valor: SeleccionInscripcion) {
     guardarSeleccion(valor);
     setSeleccion(valor);
@@ -38,6 +71,18 @@ function App() {
     setSeleccion(null);
     setInicioCuenta(false);
     setRecorrido(recorrido + 1);
+  }
+  if (rutaAdmin) {
+    if (sesion?.usuario.rol === 'admin') return <PanelAdmin sesion={sesion} onSalir={cerrarSesion} />;
+    return <main className="grid min-h-dvh place-items-center bg-[#111] p-4 text-white">
+      <div className="w-full max-w-md rounded-2xl border border-zinc-700 bg-[#202020] p-6 sm:p-8">
+        <a href="/" className="font-bold text-yellow-400">FITZONE-HN</a>
+        <h1 className="mt-5 text-2xl font-bold">Panel administrativo</h1>
+        <p className="mt-2 text-zinc-300">Inicia sesión con una cuenta de administrador para continuar.</p>
+        <button type="button" onClick={() => setAccesoAbierto(true)} className="mt-5 min-h-11 rounded-lg bg-yellow-400 px-4 font-bold text-black">Iniciar sesión</button>
+      </div>
+      {accesoAbierto && <ModalSesion sesion={null} onAutenticado={autenticar} onSesionInvalidada={cerrarSesion} onCerrar={() => setAccesoAbierto(false)} />}
+    </main>;
   }
   return (
     <div className="min-h-screen bg-black text-white">
@@ -240,8 +285,8 @@ function App() {
         <p className="mt-5 text-xs leading-relaxed text-gray-400">Elige la membresía que mejor se adapte a tus objetivos.</p>
       </section>
       {/* SEDES */}
-      <Sedes key={recorrido} sesion={sesion} onSesion={setSesion} onCerrarSesion={cerrarSesion} inicioCuenta={inicioCuenta} seleccionGuardada={seleccion} onSeleccion={actualizarSeleccion} onNuevaInscripcion={nuevaInscripcion} />
-      {accesoAbierto && <ModalSesion sesion={sesion} onAutenticado={setSesion} onSesionInvalidada={cerrarSesion} onCerrar={() => setAccesoAbierto(false)} />}
+      <Sedes key={recorrido} sesion={sesion} onSesion={autenticar} onCerrarSesion={cerrarSesion} inicioCuenta={inicioCuenta} seleccionGuardada={seleccion} onSeleccion={actualizarSeleccion} onNuevaInscripcion={nuevaInscripcion} />
+      {accesoAbierto && <ModalSesion sesion={sesion} onAutenticado={autenticar} onSesionInvalidada={cerrarSesion} onCerrar={() => setAccesoAbierto(false)} />}
       <ModalMembresia key={planAbierto ?? 'cerrado'} seleccionAnterior={seleccion} onNuevaInscripcion={nuevaInscripcion} plan={membresias.find((plan) => plan.id === planAbierto) ?? null} onCerrar={() => setPlanAbierto(null)} onElegir={elegirMembresia} />
 
       {/* CONTACTO */}

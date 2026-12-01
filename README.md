@@ -7,6 +7,28 @@ El chatbot usa la API de Gemini desde el backend; la clave nunca se configura en
 
 Instala las dependencias desde `backend` con `npm install` y ejecuta la API con `npm run dev`. El chatbot consulta `POST /api/entrenador`, con un límite de 60 solicitudes por IP cada 15 minutos. El historial completo del chat permanece durante la sesión del navegador y no se guarda en PostgreSQL; Gemini recibe como contexto hasta 60 mensajes completos y 12,000 caracteres recientes. Los errores temporales 502, 503, 504 y de tiempo de espera se reintentan una sola vez; los 429 respetan el tiempo de espera indicado por el proveedor. Las respuestas son orientación general y no sustituyen consejo médico.
 
+## Panel administrativo
+
+Para pruebas locales, configura `ADMIN_USERNAME=admin` y `ADMIN_PASSWORD=admin` en `backend/.env` y reinicia el backend. El botón de acceso existente acepta el usuario y abre `/admin` tras verificar la sesión. Deja las variables vacías para deshabilitar este acceso por entorno.
+
+Con las dependencias instaladas, abre dos terminales PowerShell desde la raíz del repositorio.
+
+```powershell
+Set-Location backend
+npm run dev
+```
+
+```powershell
+Set-Location frontend
+npm run dev
+```
+
+En `http://localhost:5173` (o el puerto que indique Vite), abre **Iniciar sesión**, usa `admin` / `admin` y comprueba que la URL cambie a `/admin`. Recorre Inicio, Clientes, Membresías y Sedes. **Salir** vuelve a la portada. Abre `/admin` de nuevo para confirmar que vuelve a pedir acceso.
+
+Si PostgreSQL está desconectado, el panel conserva el menú y muestra un aviso. Las cifras aparecen como **—** hasta que llegan datos. **Reintentar** vuelve a consultar la API.
+
+El panel consulta el esquema PostgreSQL extendido. Las cifras cuentan clientes con una inscripción aprobada como activos y clientes con estado `vencida` como vencidos. Si hay varias inscripciones, se usa una aprobada si la hay y, en su defecto, la más reciente.
+
 ## Checkout de pruebas y perfil
 
 La base debe tener las seis tablas del esquema PostgreSQL extendido entregado para la integración. El SQL inicial en la raíz solo crea tres tablas. En una base de pruebas, aplica `backend/migrations/001_checkout.sql` después del esquema extendido. Verifica que `sedes.codigo` contenga `choluteca`, `tegucigalpa` y `san-pedro-sula`, y que `planes.codigo` contenga `fit` y `negro`, con los precios publicados de 599 y 799 HNL. Usa los registros existentes del catálogo.

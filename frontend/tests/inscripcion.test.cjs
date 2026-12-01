@@ -6,8 +6,9 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 // Ejecuta los módulos TS con las dependencias instaladas, sin navegador ni API real.
-function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, hooks) {
+function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, hooks, pathname = '/') {
   const memoria = new Map();
+  const ubicacion = { pathname, search: '' };
   const sessionStorage = { getItem: (key) => memoria.get(key) ?? null, setItem: (key, value) => memoria.set(key, value), removeItem: (key) => memoria.delete(key) };
   const cache = new Map();
   function cargar(file) {
@@ -16,9 +17,10 @@ function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, ho
     const codigo = ts.transpileModule(fs.readFileSync(absoluto, 'utf8').replaceAll('import.meta.env', '({DEV:true})'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
-    const contexto = { exports: {}, sessionStorage, fetch: fetchImpl, AbortController, DOMException, Error, URLSearchParams, location: { search: '' }, setTimeout, clearTimeout,
+    const contexto = { exports: {}, sessionStorage, fetch: fetchImpl, AbortController, DOMException, Error, URLSearchParams, location: ubicacion, setTimeout, clearTimeout,
+      history: { replaceState(_state, _title, ruta) { ubicacion.pathname = ruta; } },
       document: { getElementById: () => ({ focus() {}, scrollIntoView() {} }) },
-      window: { matchMedia: () => ({ matches: true }) },
+      window: { matchMedia: () => ({ matches: true }), scrollTo() {} },
       require: (nombre) => {
         if (nombre.endsWith('.css')) return {};
         if (nombre === 'react' && hooks) return hooks;
@@ -33,7 +35,7 @@ function entorno(fetchImpl = async () => { throw new TypeError('offline'); }, ho
     cache.set(absoluto, contexto.exports);
     return contexto.exports;
   }
-  return { cargar, memoria };
+  return { cargar, memoria, get ruta() { return ubicacion.pathname; } };
 }
 
 const usuario = { id: 7, nombre: 'Usuario de prueba', email: 'prueba@example.com', rol: 'cliente' };
@@ -255,9 +257,118 @@ function estadoReact() {
         return estados[indice];
       },
       useEffect() {},
+      useCallback(callback) { return callback; },
     },
   };
 }
+
+test('el acceso administrativo reutiliza la sesión verificada y salir vuelve a la portada', async () => {
+  const estado = estadoReact();
+  const admin = { id: 'admin:env', nombre: 'Admin', email: 'admin', rol: 'admin' };
+  const env = entorno(async (url) => respuesta(200, url.endsWith('/auth/login')
+    ? { token: 'token-admin', usuario: admin } : { usuario: admin }), estado.hooks, '/admin');
+  const App = env.cargar('App.tsx').default;
+  const api = env.cargar('services/api.ts');
+  const render = () => { estado.reiniciar(); return App(); };
+  const panel = () => nodos(render()).find((nodo) => nodo.type?.name === 'PanelAdmin');
+  assert.equal(panel(), undefined);
+  nodos(render()).find((nodo) => nodo.type === 'button').props.onClick();
+  const acceso = nodos(render()).find((nodo) => nodo.type?.name === 'ModalSesion');
+  const sesion = await api.iniciarSesion('admin', 'admin');
+  api.conservarToken(sesion.token);
+  acceso.props.onAutenticado(sesion);
+  assert.equal(env.ruta, '/admin');
+  assert.equal(panel().props.sesion.usuario.rol, 'admin');
+  panel().props.onSalir();
+  assert.equal(env.ruta, '/');
+  assert.equal(api.leerToken(), null);
+  assert.equal(panel(), undefined);
+});
+
+test('el panel muestra el resumen recibido, filtra clientes y abre las secciones del menú', async () => {
+  const estado = estadoReact();
+  const effects = [];
+  estado.hooks.useEffect = (effect) => effects.push(effect);
+  const datos = {
+    clientes: [
+      { id: 1, nombre: 'Ana Ejemplo', plan: 'Fit', sede: 'Centro', estado: 'activa', fecha_registro: null },
+      { id: 2, nombre: 'Luis Ejemplo', plan: 'Negro', sede: 'Centro', estado: 'vencida', fecha_registro: null },
+      { id: 3, nombre: 'Eva Ejemplo', plan: null, sede: null, estado: 'sin_membresia', fecha_registro: null },
+    ],
+    membresias: [{ id: 1, nombre: 'Fit', precio: '599.00' }, { id: 2, nombre: 'Negro', precio: '799.00' }],
+    sedes: [{ id: 1, nombre: 'Centro', ubicacion: 'Avenida Central' }],
+  };
+  const { cargar } = entorno(async (url, opciones) => {
+    assert.ok(url.endsWith('/api/admin/resumen'));
+    assert.equal(opciones.headers.Authorization, 'Bearer token-admin');
+    return respuesta(200, datos);
+  }, estado.hooks);
+  const Panel = cargar('components/PanelAdmin.tsx').default;
+  const props = { sesion: { token: 'token-admin', usuario: { nombre: 'Admin' } }, onSalir() {} };
+  const render = () => { estado.reiniciar(); return Panel(props); };
+  assert.match(texto(render()), /Cargando datos/);
+  const limpiar = effects[0]();
+  await new Promise(setImmediate);
+  assert.match(texto(render()), /Clientes 3 Activos 1 Vencidos 1/);
+  const controles = () => nodos(render());
+  controles().find((nodo) => nodo.props['aria-label'] === 'Filtrar por estado').props.onChange({ target: { value: 'vencida' } });
+  assert.doesNotMatch(texto(render()), /Ana Ejemplo|Eva Ejemplo/);
+  controles().find((nodo) => nodo.props['aria-label'] === 'Ver datos de Luis Ejemplo').props.onClick();
+  const detalle = controles().find((nodo) => nodo.type?.name === 'DetalleCliente');
+  assert.equal(detalle.props.cliente.id, 2);
+  detalle.props.onCerrar();
+  controles().find((nodo) => nodo.props['aria-label'] === 'Filtrar por plan').props.onChange({ target: { value: 'Fit' } });
+  assert.match(texto(render()), /No hay clientes que coincidan/);
+  controles().find((nodo) => nodo.props['aria-label'] === 'Filtrar por estado').props.onChange({ target: { value: '' } });
+  controles().find((nodo) => nodo.type === 'input').props.onChange({ target: { value: 'Luis' } });
+  assert.match(texto(render()), /No hay clientes que coincidan/);
+  controles().find((nodo) => nodo.type === 'button' && texto(nodo).trim() === 'Membresías').props.onClick();
+  assert.match(texto(render()), /599/);
+  controles().find((nodo) => nodo.type === 'button' && texto(nodo).trim() === 'Sedes').props.onClick();
+  assert.match(texto(render()), /Avenida Central/);
+  controles().find((nodo) => nodo.type === 'button' && texto(nodo).trim() === 'Clientes').props.onClick();
+  assert.match(texto(render()), /Clientes registrados/);
+  limpiar();
+});
+
+test('el panel conserva el diseño y la navegación cuando la base de datos está desconectada', async () => {
+  const estado = estadoReact();
+  const effects = [];
+  estado.hooks.useEffect = (effect) => effects.push(effect);
+  let disponible = false;
+  let salidas = 0;
+  const { cargar } = entorno(async () => disponible
+    ? respuesta(200, { clientes: [], membresias: [], sedes: [] })
+    : respuesta(503, { message: 'No hay conexión con la base de datos.' }), estado.hooks);
+  const Panel = cargar('components/PanelAdmin.tsx').default;
+  const props = { sesion: { token: 'token-admin', usuario: { nombre: 'Admin' } }, onSalir() { salidas++; } };
+  const render = () => { estado.reiniciar(); return Panel(props); };
+  const buscar = (criterio) => nodos(render()).find(criterio);
+  const pulsar = (nombre) => buscar((nodo) => nodo.type === 'button' && texto(nodo).trim() === nombre).props.onClick();
+  assert.match(texto(render()), /Cargando datos/);
+  const limpiar = effects.at(-1)();
+  await new Promise(setImmediate);
+  assert.match(texto(buscar((nodo) => nodo.props.role === 'alert')), /No hay conexión con la base de datos/);
+  assert.equal(nodos(render()).filter((nodo) => nodo.props['aria-label'] === 'Dato no disponible').length, 3);
+  assert.match(texto(render()), /Clientes registrados/);
+  assert.equal(buscar((nodo) => nodo.type === 'fieldset').props.disabled, true);
+  assert.doesNotMatch(texto(render()), /Aún no hay clientes registrados/);
+  for (const nombre of ['Clientes', 'Membresías', 'Sedes', 'Inicio']) {
+    pulsar(nombre);
+    assert.equal(texto(buscar((nodo) => nodo.props['aria-current'] === 'page')).trim(), nombre);
+  }
+  assert.equal(salidas, 0);
+  disponible = true;
+  pulsar('Reintentar');
+  render();
+  limpiar();
+  const limpiarReintento = effects.at(-1)();
+  await new Promise(setImmediate);
+  assert.match(texto(render()), /Clientes 0 Activos 0 Vencidos 0/);
+  pulsar('Salir');
+  assert.equal(salidas, 1);
+  limpiarReintento();
+});
 
 test('formularios: contrato de registro, login y perfil antes de notificar autenticación', async () => {
   const estado = estadoReact();
