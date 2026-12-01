@@ -8,7 +8,7 @@ import Sedes from './components/Sedes';
 import HeroBackground from './components/HeroBackground';
 import ModalSesion from './components/ModalSesion';
 import FitZoneAI from './components/FitZoneAI';
-import { conservarToken } from './services/api.ts';
+import { conservarToken, leerToken, consultarPerfil, cerrarSesionServidor, ErrorApi } from './services/api.ts';
 import type { Sesion } from './services/api.ts';
 
 function App() {
@@ -21,20 +21,50 @@ function App() {
   const [accesoAbierto, setAccesoAbierto] = useState(() => new URLSearchParams(location.search).get("pago") === "retorno");
   const [menuAbierto, setMenuAbierto] = useState(false);
   const menuBotonRef = useRef<HTMLButtonElement>(null);
+  const [verificandoSesion, setVerificandoSesion] = useState(() => Boolean(leerToken()));
+  const [errorSesion, setErrorSesion] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = leerToken();
+
+    if (!token) return;
+
+    consultarPerfil(token, controller.signal)
+      .then(usuario => {
+        if (controller.signal.aborted) return;
+        setSesion({ token, usuario });
+
+        if (usuario.rol === 'admin') {
+          history.replaceState(null, '', '/admin');
+          setRutaAdmin(true);
+        }
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ErrorApi && error.status === 401) {
+          conservarToken(null);
+        } else {
+          setErrorSesion(true);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setVerificandoSesion(false);
+      });
+
+    return () => controller.abort();
+  }, []);
+
   useEffect(() => {
     function actualizarRuta() {
-      const esAdmin = /^\/admin\/?$/.test(location.pathname);
-      setRutaAdmin(esAdmin);
-      if (!esAdmin && sesion?.usuario.rol === 'admin') {
-        conservarToken(null);
-        setSesion(null);
-      }
+      setRutaAdmin(/^[/]admin[/]?$/.test(location.pathname));
     }
     window.addEventListener('popstate', actualizarRuta);
     return () => window.removeEventListener('popstate', actualizarRuta);
-  }, [sesion]);
+  }, []);
 
   function autenticar(nuevaSesion: Sesion) {
+    conservarToken(nuevaSesion.token);
     setSesion(nuevaSesion);
     if (nuevaSesion.usuario.rol === 'admin') {
       history.replaceState(null, '', '/admin');
@@ -47,15 +77,35 @@ function App() {
     }
   }
 
-  const cerrarSesion = useCallback(() => {
-    conservarToken(null);
-    setSesion(null);
-    if (rutaAdmin) {
-      history.replaceState(null, '', '/');
-      setRutaAdmin(false);
-      setAccesoAbierto(false);
+  const cerrarSesion = useCallback(async () => {
+    const token = leerToken();
+
+    if (token) {
+      try {
+        await cerrarSesionServidor(token);
+      } catch (error) {
+        if (!(error instanceof ErrorApi && error.status === 401)) {
+          window.alert('No se pudo cerrar la sesión de forma segura. Inténtalo nuevamente.');
+          return;
+        }
+      }
     }
-  }, [rutaAdmin]);
+
+    conservarToken(null);
+    limpiarSeleccion();
+    setSeleccion(null);
+    setSesion(null);
+    setAccesoAbierto(false);
+    setInicioCuenta(false);
+    setPlanAbierto(null);
+    setMenuAbierto(false);
+    setRecorrido(valor => valor + 1);
+
+    history.replaceState(null, '', '/');
+    setRutaAdmin(false);
+    window.location.replace('/');
+  }, []);
+
   function actualizarSeleccion(valor: SeleccionInscripcion) {
     guardarSeleccion(valor);
     setSeleccion(valor);
@@ -72,6 +122,24 @@ function App() {
     setInicioCuenta(false);
     setRecorrido(recorrido + 1);
   }
+  if (verificandoSesion || errorSesion) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-black text-yellow-400">
+        <div className="text-center">
+          <p className="font-bold">
+            {errorSesion ? 'No se pudo verificar tu sesión.' : 'Verificando sesión...'}
+          </p>
+          {errorSesion && (
+            <button className="mt-4 rounded-lg bg-yellow-400 px-5 py-2 text-black"
+              onClick={() => window.location.reload()}>
+              Reintentar
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   if (rutaAdmin) {
     if (sesion?.usuario.rol === 'admin') return <PanelAdmin sesion={sesion} onSalir={cerrarSesion} />;
     return <main className="grid min-h-dvh place-items-center bg-[#111] p-4 text-white">

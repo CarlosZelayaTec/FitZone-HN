@@ -1,5 +1,6 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { randomUUID } = require("node:crypto");
 const pool = require("../config/db");
 const { perfilAdmin, passwordAdminValida } = require("../services/admin-auth.service");
 
@@ -71,7 +72,7 @@ const login = async (req, res) => {
       if (!passwordAdminValida(password)) {
         return res.status(401).json({ message: "Usuario o contraseña incorrectos" });
       }
-      const token = jwt.sign({ sub: admin.id, rol: admin.rol }, process.env.JWT_SECRET, { expiresIn: "2h" });
+      const token = jwt.sign({ sub: admin.id, rol: admin.rol }, process.env.JWT_SECRET, { expiresIn: "2h", jwtid: randomUUID() });
       return res.json({ token, usuario: admin });
     }
 
@@ -104,7 +105,7 @@ const login = async (req, res) => {
     const token = jwt.sign(
       { sub: usuario.id, rol: usuario.rol },
       process.env.JWT_SECRET,
-      { expiresIn: "2h" }
+      { expiresIn: "2h", jwtid: randomUUID() }
     );
 
     return res.status(200).json({

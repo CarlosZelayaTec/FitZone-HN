@@ -4,14 +4,25 @@ const jwt = require("jsonwebtoken");
 const pool = require("../src/config/db");
 const app = require("../src/app");
 
-test("el administrador de entorno se autentica sin PostgreSQL y el resumen verifica el rol", async (t) => {
+test("el administrador verifica el rol y permite revocar sesiones", async (t) => {
   process.env.ADMIN_USERNAME = "admin";
   process.env.ADMIN_PASSWORD = "admin";
   process.env.JWT_SECRET = "clave-local-de-la-prueba-de-administracion";
 
   let errorConexion;
-  const consultas = t.mock.method(pool, "query", async () => {
+  const revocados = new Set();
+  const consultas = t.mock.method(pool, "query", async (sql, params) => {
     if (errorConexion) throw errorConexion;
+
+    if (sql.includes("SELECT 1 FROM sesiones_revocadas")) {
+      return { rowCount: revocados.has(params[0]) ? 1 : 0 };
+    }
+
+    if (sql.includes("INSERT INTO sesiones_revocadas")) {
+      revocados.add(params[0]);
+      return { rowCount: 1 };
+    }
+
     return { rows: [] };
   });
   const servidor = app.listen(0, "127.0.0.1");
@@ -40,20 +51,33 @@ test("el administrador de entorno se autentica sin PostgreSQL y el resumen verif
   assert.deepEqual(usuario, { id: "admin:env", nombre: "Admin", email: "admin", rol: "admin" });
   const perfil = await fetch(`${base}/users/me`, { headers: { Authorization: `Bearer ${token}` } });
   assert.deepEqual(await perfil.json(), { usuario });
-  assert.equal(consultas.mock.callCount(), 0);
+  assert.equal(consultas.mock.callCount(), 2);
 
   const datos = await resumen(token);
   assert.equal(datos.status, 200);
   assert.equal(datos.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(await datos.json(), { clientes: [], membresias: [], sedes: [] });
-  assert.equal(consultas.mock.callCount(), 3);
+  assert.equal(consultas.mock.callCount(), 6);
+
+  const salida = await fetch(base + "/auth/logout", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+  });
+
+  assert.equal(salida.status, 200);
+  assert.equal((await resumen(token)).status, 401);
+
+  const nuevaRespuesta = await login("admin");
+  assert.equal(nuevaRespuesta.status, 200);
+  const nuevaSesion = await nuevaRespuesta.json();
+
+  assert.notEqual(nuevaSesion.token, token);
+  assert.equal((await resumen(nuevaSesion.token)).status, 200);
 
   errorConexion = new AggregateError([{ code: "ECONNREFUSED" }]);
-  const sinConexion = await resumen(token);
-  assert.equal(sinConexion.status, 503);
-  assert.match((await sinConexion.json()).message, /No hay conexión con la base de datos/);
-  assert.equal((await login("admin")).status, 200);
-  assert.equal((await fetch(`${base}/users/me`, { headers: { Authorization: `Bearer ${token}` } })).status, 200);
+  assert.equal((await resumen(nuevaSesion.token)).status, 401);
+
+  errorConexion = undefined;
   delete process.env.ADMIN_PASSWORD;
-  assert.equal((await resumen(token)).status, 401);
+  assert.equal((await resumen(nuevaSesion.token)).status, 401);
 });

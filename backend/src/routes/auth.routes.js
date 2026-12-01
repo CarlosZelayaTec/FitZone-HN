@@ -6,7 +6,21 @@ const {
   login,
 } = require("../controllers/auth.controller");
 
+const { authenticate } = require("../middleware/auth.middleware");
+const { revocarToken } = require("../services/sesiones.service");
+
 const router = express.Router();
+
+router.post("/logout", authenticate, async (req, res) => {
+  try {
+    await revocarToken(req.authToken, req.authExp);
+    return res.json({ message: "Sesión cerrada correctamente" });
+  } catch (error) {
+    return res.status(500).json({
+      message: "No se pudo cerrar la sesión. Inténtalo nuevamente."
+    });
+  }
+});
 
 router.post("/register", register);
 const limitarAdmin = rateLimit({

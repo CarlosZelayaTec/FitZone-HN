@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
+const { tokenRevocado } = require("../services/sesiones.service");
 const { perfilAdmin } = require("../services/admin-auth.service");
 
-const authenticate = (req, res, next) => {
+const authenticate = async (req, res, next) => {
   const authorization = req.headers.authorization;
 
   if (!authorization || !authorization.startsWith("Bearer ")) {
@@ -17,6 +18,15 @@ const authenticate = (req, res, next) => {
     if (decoded.sub === "admin:env" && (!perfilAdmin() || decoded.rol !== "admin")) {
       return res.status(401).json({ message: "Sesión administrativa inválida" });
     }
+
+    if (await tokenRevocado(token)) {
+      return res.status(401).json({
+        message: "La sesión ha sido cerrada"
+      });
+    }
+
+    req.authToken = token;
+    req.authExp = decoded.exp;
 
     req.user = {
       id: decoded.sub,

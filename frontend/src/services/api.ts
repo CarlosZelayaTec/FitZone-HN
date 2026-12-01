@@ -5,9 +5,12 @@ export type PerfilEntrenador = { goal?: string; weightKg?: number; availableDays
 
 // En desarrollo usa la API local; en un despliegue sin configuración, el mismo origen.
 const apiBase = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '/api')).replace(/\/+$/, '');
+const CLAVE_TOKEN = 'fitzone-hn:token:v1';
 let tokenEnMemoria: string | null = null;
-// Retira tokens persistidos por versiones anteriores. Al recargar se requiere iniciar sesión.
-try { sessionStorage.removeItem('fitzone-hn:token:v1'); } catch { /* Almacenamiento bloqueado. */ }
+
+try {
+  tokenEnMemoria = sessionStorage.getItem(CLAVE_TOKEN);
+} catch { /* Almacenamiento bloqueado. */ }
 
 export class ErrorApi extends Error {
   status: number;
@@ -161,6 +164,13 @@ export function leerToken(): string | null {
 
 export function conservarToken(token: string | null) {
   tokenEnMemoria = token;
+  try {
+    if (token) {
+      sessionStorage.setItem(CLAVE_TOKEN, token);
+    } else {
+      sessionStorage.removeItem(CLAVE_TOKEN);
+    }
+  } catch { /* Almacenamiento bloqueado. */ }
 }
 
 export type RutinaFirmada = { objetivo: string; firma: string };
@@ -245,4 +255,11 @@ export async function consultarResumenAdmin(token: string, signal: AbortSignal):
   return await solicitar('/admin/resumen', {
     headers: { Authorization: `Bearer ${token}` },
   }, signal) as ResumenAdmin;
+}
+
+export async function cerrarSesionServidor(token: string): Promise<void> {
+  await solicitar('/auth/logout', {
+    method: 'POST',
+    headers: { Authorization: "Bearer " + token },
+  });
 }
