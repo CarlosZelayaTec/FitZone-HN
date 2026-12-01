@@ -1,6 +1,7 @@
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
+const { perfilAdmin, passwordAdminValida } = require("../services/admin-auth.service");
 
 const register = async (req, res) => {
   try {
@@ -55,15 +56,24 @@ const register = async (req, res) => {
 
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
-    if (!email || !password) {
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
       return res.status(400).json({
         message: "Correo y contraseña son obligatorios",
       });
     }
 
     const emailNormalizado = email.trim().toLowerCase();
+    const admin = perfilAdmin();
+
+    if (admin && emailNormalizado === admin.email) {
+      if (!passwordAdminValida(password)) {
+        return res.status(401).json({ message: "Usuario o contraseña incorrectos" });
+      }
+      const token = jwt.sign({ sub: admin.id, rol: admin.rol }, process.env.JWT_SECRET, { expiresIn: "2h" });
+      return res.json({ token, usuario: admin });
+    }
 
     const resultado = await pool.query(
       `SELECT id, nombre, email, contrasena, rol

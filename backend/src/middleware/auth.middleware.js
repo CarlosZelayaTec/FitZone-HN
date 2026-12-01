@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const { perfilAdmin } = require("../services/admin-auth.service");
 
 const authenticate = (req, res, next) => {
   const authorization = req.headers.authorization;
@@ -13,6 +14,9 @@ const authenticate = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (decoded.sub === "admin:env" && (!perfilAdmin() || decoded.rol !== "admin")) {
+      return res.status(401).json({ message: "Sesión administrativa inválida" });
+    }
 
     req.user = {
       id: decoded.sub,

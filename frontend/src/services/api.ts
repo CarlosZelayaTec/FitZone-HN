@@ -39,7 +39,8 @@ function leerTiempoDeReintento(respuesta: Response, datos: unknown): number {
 function esUsuario(valor: unknown): valor is Usuario {
   return objeto(valor) && ((typeof valor.id === 'number' && Number.isFinite(valor.id)) || (typeof valor.id === 'string' && valor.id.length > 0))
     && typeof valor.nombre === 'string' && valor.nombre.trim().length > 0
-    && typeof valor.email === 'string' && valor.email.includes('@') && typeof valor.rol === 'string';
+    && typeof valor.rol === 'string' && typeof valor.email === 'string'
+    && (valor.email.includes('@') || (valor.rol === 'admin' && valor.email.trim().length > 0));
 }
 
 async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSignal, timeoutMs = 12000): Promise<unknown> {
@@ -52,7 +53,7 @@ async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSign
     const respuesta = await fetch(`${apiBase}${ruta}`, { ...opciones, signal: controller.signal, headers: { 'Content-Type': 'application/json', ...opciones.headers } });
     const datos: unknown = await respuesta.json().catch(() => null);
     if (!respuesta.ok) {
-      if ((ruta.startsWith('/inscripciones') || ruta === '/rutinas') && objeto(datos) && typeof datos.message === 'string') {
+      if ((ruta.startsWith('/inscripciones') || ruta.startsWith('/admin/') || ruta === '/rutinas') && objeto(datos) && typeof datos.message === 'string') {
         throw new ErrorApi(datos.message, respuesta.status);
       }
       if (ruta === '/entrenador') {
@@ -80,6 +81,9 @@ async function solicitar(ruta: string, opciones: RequestInit, signal?: AbortSign
   } catch (error) {
     if (signal?.aborted) throw new DOMException('Solicitud cancelada', 'AbortError');
     if (error instanceof ErrorApi) throw error;
+    if (ruta.startsWith('/admin/')) {
+      throw new ErrorApi('No se pudo conectar con el servidor para cargar los datos del panel.');
+    }
     throw new ErrorApi(controller.signal.aborted
       ? 'El servidor tardó demasiado en responder. Puedes reintentar sin perder tu selección.'
       : 'No pudimos conectar con el servidor. Comprueba tu conexión o inténtalo más tarde. Tu selección se conserva.');
@@ -178,3 +182,24 @@ export const listarInscripciones = (token: string) => solicitudCuenta<{ inscripc
 export const iniciarCheckout = (token: string, datos: object) => solicitudCuenta<{ url: string }>(token, '/inscripciones/checkout', datos);
 export const verificarPago = (token: string, orden: string) => solicitudCuenta<{ estado: string }>(token, '/inscripciones/verificar', { orden });
 export const cancelarInscripcion = (token: string, id: string) => solicitudCuenta(token, `/inscripciones/${encodeURIComponent(id)}/cancelar`, {});
+
+export type ClienteAdmin = {
+  id: number | string;
+  nombre: string;
+  fecha_registro: string | null;
+  plan: string | null;
+  sede: string | null;
+  estado: string;
+};
+
+export type ResumenAdmin = {
+  clientes: ClienteAdmin[];
+  membresias: { id: number | string; nombre: string; precio: string }[];
+  sedes: { id: number | string; nombre: string; ubicacion: string }[];
+};
+
+export async function consultarResumenAdmin(token: string, signal: AbortSignal): Promise<ResumenAdmin> {
+  return await solicitar('/admin/resumen', {
+    headers: { Authorization: `Bearer ${token}` },
+  }, signal) as ResumenAdmin;
+}
